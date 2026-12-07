@@ -1,0 +1,92 @@
+# ncmigrate configuration
+# Copy to config.yaml and adjust. Everything not set here uses the defaults
+# documented in ncmigrate/config.py.
+
+# ---------------------------------------------------------------------------
+# OLD server (read-only). It does NOT need to be running - only its database
+# server (or a restored dump) and its data directory must be reachable.
+# ---------------------------------------------------------------------------
+source:
+  # --- OLD SERVER WAS NEXTCLOUD AIO (recommended shortcut) -----------------
+  # Directory containing the old AIO volumes as <volume>/_data. config_php,
+  # data_dir and the DB connection (temp DB from scripts/old-aio-db.sh on
+  # 127.0.0.1:55432) are derived automatically; everything below is optional.
+  aio:
+    volumes_dir: /srv/old-aio          # or /var/lib/docker/volumes
+  # data_dir: /mnt/custom-ncdata       # only if you used a custom NEXTCLOUD_DATADIR
+
+  # --- Non-AIO source: set these instead -----------------------------------
+  # Path to the old config/config.php. Database credentials, table prefix,
+  # data directory, instance id and system settings are read from it.
+  # config_php: /mnt/old-nextcloud/var/www/nextcloud/config/config.php
+
+  # Where the old data directory is reachable from THIS machine
+  # (overrides 'datadirectory' from config.php - usually needed because the
+  # disk is mounted somewhere else now).
+  # data_dir: /mnt/old-nextcloud/var/www/nextcloud/data
+
+  # Override anything from config.php here (e.g. because the DB now runs in a
+  # temporary container on a different host/port).
+  db:
+    # type: mysql            # mysql | pgsql | sqlite3
+    # host: 127.0.0.1
+    # port: 3307
+    # name: nextcloud
+    # user: nextcloud
+    # password: "secret"
+    # table_prefix: oc_
+
+# ---------------------------------------------------------------------------
+# NEW server: Nextcloud All-in-One
+# ---------------------------------------------------------------------------
+target:
+  # Leave empty when running ncmigrate ON the AIO host. Otherwise ncmigrate
+  # runs docker via SSH (key-based auth, user must be allowed to run docker).
+  ssh: null                      # e.g. root@new-cloud.example.com
+  ssh_options: []                # e.g. ["-p", "2222", "-i", "/root/.ssh/id_ed25519"]
+  container: nextcloud-aio-nextcloud
+
+  # tar   = stream files into the container (works locally AND over SSH)
+  # rsync = local rsync into the data volume (faster re-runs; tool must run
+  #         as root on the AIO host and the old data must be mounted there)
+  file_transfer: tar
+  # Only for rsync mode: host path of the AIO data directory
+  # (default AIO volume, or your NEXTCLOUD_DATADIR)
+  rsync_data_dir: /var/lib/docker/volumes/nextcloud_aio_nextcloud_data/_data
+
+# ---------------------------------------------------------------------------
+# What to migrate
+# ---------------------------------------------------------------------------
+migration:
+  state_file: migration-state.json
+
+  users:
+    include: []                  # empty = all users
+    exclude: []                  # e.g. [admin] if you don't want to merge the old admin
+    include_disabled: true
+    copy_password_hashes: true   # local users keep their passwords
+    # Entra ID (user_oidc) / SAML users are pre-created with their exact old
+    # user id. Install + configure user_oidc on the new AIO first (see README).
+    provision_sso_users: true
+    # Users that ALREADY exist on the target (e.g. AIO's "admin") keep their
+    # current password unless this is true:
+    overwrite_existing_passwords: false
+    migrate_avatars: true
+    migrate_account_properties: true   # phone, address, website, ...
+
+  files:
+    include_versions: true
+    include_trashbin: false
+    scan_after_copy: true
+
+  shares:
+    types: [user, group, link, email]
+    keep_link_tokens: true       # existing public links keep working (once DNS points to the new server)
+
+  dav:
+    calendars: true
+    subscriptions: true
+    contacts: true
+
+  apps:
+    mode: report                 # report | install

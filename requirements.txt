@@ -1,0 +1,5 @@
+PyYAML>=6.0
+# Source database driver - install the one matching your OLD server:
+PyMySQL>=1.1          # MySQL / MariaDB
+psycopg2-binary>=2.9  # PostgreSQL
+# SQLite needs nothing extra

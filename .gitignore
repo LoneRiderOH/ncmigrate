@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Local migration files: these contain your server's data and must never be published
+config.yaml
+migration-state*.json
+ncmigrate-*.log
+full-run.out
+inspect.log
+verify*.csv
+*.pem
