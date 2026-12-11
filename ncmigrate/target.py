@@ -133,6 +133,8 @@ class Target:
                 data = json.loads(line[len(RESULT_MARKER):])
                 if "fatal" in data:
                     raise TargetError(f"Helper fatal error: {data['fatal']}")
+                if len(data["results"]) != len(ops):
+                    raise TargetError(f"Helper returned {len(data['results'])} result(s) for {len(ops)} op(s)")
                 return data["results"]
         raise TargetError("Helper produced no result (exit %s)\nSTDOUT:\n%s\nSTDERR:\n%s"
                           % (proc.returncode, out[-4000:], proc.stderr.decode(errors="replace")[-4000:]))
@@ -267,7 +269,11 @@ class Target:
         self.occ("files:scan", "--", uid)
 
 
+# Never written to logs: secrets (password/share hashes, link tokens) and bulky payloads
+_SUMMARY_SKIP = {"op", "data_b64", "objects", "cards", "password_hash", "password", "token", "avatar_b64"}
+
+
 def _summarize(op: dict) -> str:
-    keep = {k: v for k, v in op.items() if k not in ("op", "data_b64", "objects", "cards", "password_hash")}
+    keep = {k: v for k, v in op.items() if k not in _SUMMARY_SKIP}
     s = json.dumps(keep, ensure_ascii=False)
     return s if len(s) < 300 else s[:297] + "..."

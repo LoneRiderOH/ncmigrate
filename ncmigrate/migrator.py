@@ -229,6 +229,10 @@ class Migrator:
         quiet = any(s in steps for s in ("shares", "calendars", "contacts"))
         with (self._activity_paused() if quiet and self.m.get("pause_activity", True) else contextlib.nullcontext()):
             for step in steps:
+                # only the global steps (settings, apps, groups) are recorded as done
+                if not self.force and self.state.step_done(step):
+                    log.info("step %s already done - skipped (use --force to repeat it)", step)
+                    continue
                 t0 = time.time()
                 log.info("========== step: %s ==========", step)
                 getattr(self, f"step_{step}")()
@@ -615,7 +619,7 @@ class Migrator:
             if tot_fail:
                 self.problem(f"calendars {uid}: {tot_fail} object(s) failed to import")
             log.info("calendars %s: %d imported, %d already present, %d failed", uid, tot_imp, tot_skip, tot_fail)
-            if ok and not self.dry_run:
+            if ok and not tot_fail and not self.dry_run:  # failed objects are retried on the next run
                 self.state.mark_user(uid, "calendars", imported=tot_imp, skipped=tot_skip, failed=tot_fail)
 
     # ------------------------------------------------------------------ contacts
@@ -650,7 +654,7 @@ class Migrator:
             if tot_fail:
                 self.problem(f"contacts {uid}: {tot_fail} card(s) failed to import")
             log.info("contacts %s: %d imported, %d already present, %d failed", uid, tot_imp, tot_skip, tot_fail)
-            if ok and not self.dry_run:
+            if ok and not tot_fail and not self.dry_run:  # failed cards are retried on the next run
                 self.state.mark_user(uid, "contacts", imported=tot_imp, skipped=tot_skip, failed=tot_fail)
 
     # ================================================================== verify

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+* `--dry-run` logs no longer contain share password hashes, public-link tokens or avatar data.
+* `settings`, `apps` and `groups` are skipped once done; `--force` repeats them, as documented.
+* Calendars and contacts with failed items are no longer marked done, so the next run retries them.
+* A helper reply with fewer results than operations is now an error instead of being silently cut short.
+
 ## 1.0.0 – 2026-12-07
 
 First public release.

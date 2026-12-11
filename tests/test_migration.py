@@ -15,8 +15,8 @@ import time
 import unittest
 
 from ncmigrate.config import load_config
-from ncmigrate.migrator import Migrator
-from ncmigrate.target import Target
+from ncmigrate.migrator import ALL_STEPS, Migrator
+from ncmigrate.target import Target, TargetError, _summarize
 
 SCHEMA = """
 CREATE TABLE oc_appconfig (appid TEXT, configkey TEXT, configvalue TEXT);
@@ -154,6 +154,7 @@ class FakeTarget(Target):
         self.stdin_calls = []
         self.extract_to = extract_to
         self.existing_users = {"admin"}
+        self.dav_failures = 0
 
     def helper(self, ops):
         out = []
@@ -177,7 +178,8 @@ class FakeTarget(Target):
                 out.append({"ok": True, "created": created, "warnings": []})
             elif name in ("import_calendar", "import_addressbook"):
                 n = len(op.get("objects") or op.get("cards") or [])
-                out.append({"ok": True, "created": True, "imported": n, "skipped": 0, "failed": 0})
+                f = min(n, self.dav_failures)
+                out.append({"ok": True, "created": True, "imported": n - f, "skipped": 0, "failed": f})
             elif name == "create_share" and op["share_with"] == "ghost":
                 out.append({"ok": False, "error": "should not be called"})
             elif name == "user_stats":
@@ -332,15 +334,59 @@ migration:
         self.assertEqual(ops["import_subscription"][0]["props"]["source"], "https://example.com/h.ics")
         self.assertEqual(ops["import_addressbook"][0]["cards"][0]["uri"], "c1.vcf")
 
-        # state allows resume: second run does nothing for users/files/shares
+        # state allows resume: second run does nothing, global steps included
         m2 = self.make()
-        m2.migrate(["users", "files", "shares", "calendars", "contacts"])
+        m2.migrate(ALL_STEPS)
         names = [o["op"] for o in m2.tgt.ops]
         self.assertNotIn("ensure_user", names)
+        self.assertNotIn("ensure_group", names)
         self.assertNotIn("create_share", names)
         self.assertNotIn("import_calendar", names)
+        self.assertEqual(m2.tgt.stdin_calls, [])
+
+        # --force repeats the global steps
+        m3 = self.make(force=True)
+        m3.migrate(["settings", "groups"])
+        self.assertEqual(len(m3.tgt.stdin_calls), 1)
+        self.assertIn("ensure_group", [o["op"] for o in m3.tgt.ops])
         m.close()
         m2.close()
+        m3.close()
+
+    def test_failed_dav_items_are_retried(self):
+        m = self.make()
+        m.tgt.dav_failures = 1
+        m.migrate(["calendars", "contacts"])
+        self.assertTrue(any("failed to import" in p for p in m.problems))
+        m2 = self.make()
+        m2.migrate(["calendars", "contacts"])
+        names = [o["op"] for o in m2.tgt.ops]
+        self.assertIn("import_calendar", names)
+        self.assertIn("import_addressbook", names)
+        m.close()
+        m2.close()
+
+    def test_dry_run_log_hides_secrets(self):
+        s = _summarize({"op": "create_share", "owner": "alice", "token": "AbCdEfGh12345",
+                        "password": "3|$argon2id$hash", "avatar_b64": "QUJD"})
+        self.assertIn("alice", s)
+        for secret in ("AbCdEfGh12345", "argon2id", "QUJD"):
+            self.assertNotIn(secret, s)
+
+    def test_helper_result_count_mismatch(self):
+        class Short(Target):
+            def install_helper(self):
+                pass
+
+            def run(self, cmd, input=None, check=True, timeout=None):
+                class P:
+                    stdout = b'NCMIGRATE-RESULT:{"results": [{"ok": true}]}\n'
+                    stderr = b""
+                    returncode = 0
+                return P()
+        t = Short(self.cfg.target)
+        with self.assertRaises(TargetError):
+            t.helper([{"op": "ensure_group", "gid": "a"}, {"op": "ensure_group", "gid": "b"}])
 
     def test_verify(self):
         m = self.make()
